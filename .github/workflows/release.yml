@@ -1,0 +1,97 @@
+name: Build Release Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach artifacts to (e.g. v1.0.0). Leave empty to only upload workflow artifacts."
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux (x86_64 AppImage & deb)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libxdo-dev \
+            build-essential \
+            curl \
+            wget \
+            file
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install runtime CLI tools for tests
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pip
+          sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+          sudo chmod a+rx /usr/local/bin/yt-dlp
+          python3 -m pip install --upgrade --break-system-packages gallery-dl 2>/dev/null || python3 -m pip install --upgrade gallery-dl
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          which ffmpeg yt-dlp gallery-dl
+
+      - name: Run Rust unit tests
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Linux bundles (.AppImage and .deb)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: pnpm tauri build --config src-tauri/tauri.linux.conf.json
+
+      - name: Collect artifacts and checksums
+        run: |
+          mkdir -p release-assets
+          find src-tauri/target/release/bundle/appimage -name "*.AppImage" -exec cp {} release-assets/ \;
+          find src-tauri/target/release/bundle/deb -name "*.deb" -exec cp {} release-assets/ \;
+          cd release-assets
+          sha256sum * > SHA256SUMS-linux.txt
+          ls -lh
+
+      - name: Upload Linux workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: omnibolic-linux-x86_64
+          path: release-assets/*
+
+      - name: Attach to GitHub Release (on tag or input)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release upload "$TAG" release-assets/* --clobber

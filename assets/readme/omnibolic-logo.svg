@@ -1,0 +1,73 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg-grad" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#162033"/>
+      <stop offset="55%" stop-color="#0B1120"/>
+      <stop offset="100%" stop-color="#050811"/>
+    </linearGradient>
+    <linearGradient id="rim-grad" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="35%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="ring-grad" x1="256" y1="256" x2="768" y2="768" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="arrow-grad" x1="512" y1="270" x2="512" y2="660" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#BAE6FD"/>
+    </linearGradient>
+    <linearGradient id="bar-grad" x1="340" y1="700" x2="684" y2="700" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <filter id="squircle-shadow" x="60" y="76" width="904" height="904" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#000000" flood-opacity="0.42"/>
+    </filter>
+  </defs>
+
+  <!-- Apple-proportioned squircle body -->
+  <g filter="url(#squircle-shadow)">
+    <rect x="100" y="100" width="824" height="824" rx="188" fill="url(#bg-grad)"/>
+    <rect x="102" y="102" width="820" height="820" rx="186" stroke="url(#rim-grad)" stroke-width="4"/>
+  </g>
+
+  <!-- Subtle precision inner grid ring -->
+  <circle cx="512" cy="512" r="286" stroke="#1E293B" stroke-width="2" stroke-opacity="0.8"/>
+
+  <!-- Outer Omnibolic split orbital arc -->
+  <path
+    d="M326 326C374.2 277.8 440.7 248 512 248C657.8 248 776 366.2 776 512C776 607.1 725.8 690.5 650.4 737.1"
+    stroke="url(#ring-grad)"
+    stroke-width="44"
+    stroke-linecap="round"
+  />
+  <path
+    d="M698 698C649.8 746.2 583.3 776 512 776C366.2 776 248 657.8 248 512C248 416.9 298.2 333.5 373.6 286.9"
+    stroke="url(#ring-grad)"
+    stroke-width="44"
+    stroke-linecap="round"
+    stroke-opacity="0.42"
+  />
+
+  <!-- Kinetic downward shaft & precision chevron -->
+  <path
+    d="M512 316V596"
+    stroke="url(#arrow-grad)"
+    stroke-width="52"
+    stroke-linecap="round"
+  />
+  <path
+    d="M388 494L512 618L636 494"
+    stroke="url(#arrow-grad)"
+    stroke-width="52"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Solid dock base bar -->
+  <rect x="374" y="672" width="276" height="42" rx="21" fill="url(#bar-grad)"/>
+</svg>

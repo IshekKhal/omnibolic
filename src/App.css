@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  html.dark,
+  [data-theme="dark"] {
+    --bg-main: #090a0f;
+    --text-primary: #f8fafc;
+    color-scheme: dark;
+  }
+
+  html.light,
+  [data-theme="light"] {
+    --bg-main: #f6f8fa;
+    --text-primary: #0f172a;
+    --color-zinc-950: #f6f8fa;
+    --color-zinc-900: #ffffff;
+    --color-zinc-800: #e2e8f0;
+    --color-zinc-700: #cbd5e1;
+    --color-zinc-600: #94a3b8;
+    --color-zinc-500: #64748b;
+    --color-zinc-400: #475569;
+    --color-zinc-300: #334155;
+    --color-zinc-200: #1e293b;
+    --color-zinc-100: #0f172a;
+    --color-zinc-50: #020617;
+    color-scheme: light;
+  }
+
+  html.tray-view,
+  body.tray-view {
+    background: transparent !important;
+    background-color: transparent !important;
+    overflow: visible !important;
+  }
+
+  /* Windows proportional scaling tied to fixed 3:2 semi-square window without touching macOS */
+  html.os-windows:not(.tray-view) .text-\[11px\] {
+    font-size: 0.6875rem;
+  }
+  html.os-windows:not(.tray-view) .text-\[10px\] {
+    font-size: 0.625rem;
+  }
+  html.os-windows:not(.tray-view) .text-\[9px\] {
+    font-size: 0.5625rem;
+  }
+  html.os-windows body {
+    font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  body {
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow-x: hidden;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  /* Smooth scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-zinc-800);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-zinc-700);
+  }
+}
