@@ -546,7 +546,7 @@ impl TwitterEngine {
                 let completed_before = completed_files.len();
                 let photo_thumb = photo.thumbnail_url.clone();
 
-                let dl_res = Downloader::stream_download_to_file(&photo.url, &temp_path, |bytes, total_opt, speed_bps| {
+                let dl_res = Downloader::stream_download_to_file_cancellable(&task_state, &task_item_id, &photo.url, &temp_path, |bytes, total_opt, speed_bps| {
                     let item_frac = match total_opt {
                         Some(t) if t > 0 => (bytes as f32 / t as f32).clamp(0.0, 1.0),
                         _ => 0.5,

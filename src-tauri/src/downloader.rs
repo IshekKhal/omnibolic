@@ -324,6 +324,82 @@ impl Downloader {
         Ok(downloaded)
     }
 
+    /// Streams an HTTP GET response to a local file, aborting promptly and deleting partial output if `item_id` is cancelled.
+    pub async fn stream_download_to_file_cancellable<F>(
+        state: &Arc<DownloaderState>,
+        item_id: &str,
+        url: &str,
+        dest: &Path,
+        mut on_progress: F,
+    ) -> Result<u64, String>
+    where
+        F: FnMut(u64, Option<u64>, f64),
+    {
+        if Self::is_cancelled(state, item_id).await {
+            return Err("cancelled".to_string());
+        }
+
+        let mut resp = Self::http_client()
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| format!("HTTP request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            return Err(format!("HTTP error status {}", resp.status()));
+        }
+
+        let total = resp.content_length();
+        let mut file = tokio::fs::File::create(dest)
+            .await
+            .map_err(|e| format!("Failed to create destination file: {}", e))?;
+
+        let started_at = std::time::Instant::now();
+        let mut last_emit = started_at;
+        let mut downloaded: u64 = 0;
+
+        while let Some(chunk) = resp
+            .chunk()
+            .await
+            .map_err(|e| format!("Stream read error: {}", e))?
+        {
+            if Self::is_cancelled(state, item_id).await {
+                drop(file);
+                let _ = tokio::fs::remove_file(dest).await;
+                return Err("cancelled".to_string());
+            }
+
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| format!("File write error: {}", e))?;
+            downloaded += chunk.len() as u64;
+
+            let now = std::time::Instant::now();
+            if now.duration_since(last_emit).as_millis() >= 150 {
+                if Self::is_cancelled(state, item_id).await {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(dest).await;
+                    return Err("cancelled".to_string());
+                }
+                let elapsed = now.duration_since(started_at).as_secs_f64().max(0.05);
+                on_progress(downloaded, total, downloaded as f64 / elapsed);
+                last_emit = now;
+            }
+        }
+
+        file.flush()
+            .await
+            .map_err(|e| format!("File flush error: {}", e))?;
+        if Self::is_cancelled(state, item_id).await {
+            drop(file);
+            let _ = tokio::fs::remove_file(dest).await;
+            return Err("cancelled".to_string());
+        }
+        let elapsed = started_at.elapsed().as_secs_f64().max(0.05);
+        on_progress(downloaded, total.or(Some(downloaded)), downloaded as f64 / elapsed);
+        Ok(downloaded)
+    }
+
     /// Acquires a concurrency slot respecting `max_concurrent_downloads` and cancellation while queued.
     pub async fn acquire_download_slot(
         state: &Arc<DownloaderState>,
@@ -720,8 +796,8 @@ impl Downloader {
         let ytdlp_bin = Self::resolve_binary("yt-dlp")
             .ok_or_else(|| "yt-dlp executable not found. Make sure yt-dlp is installed.".to_string())?;
 
-        // Isolated temporary directory for .part, .ytdl, and intermediate streams
-        let temp_download_dir = app_paths::cache_temp_dir();
+        // Isolated per-item temporary directory for .part, .ytdl, and intermediate streams
+        let temp_download_dir = app_paths::cache_temp_dir().join(&item_id);
         let _ = tokio::fs::create_dir_all(&temp_download_dir).await;
 
         let mut args: Vec<String> = vec![
@@ -900,6 +976,7 @@ impl Downloader {
         let task_settings_mgr = Arc::clone(&settings_mgr);
         let task_app_handle = app_handle.clone();
         let task_site_id = site_id.to_string();
+        let task_temp_dir = temp_download_dir;
 
         tokio::spawn(async move {
             let Some(_slot_guard) = Self::acquire_download_slot(
@@ -916,6 +993,7 @@ impl Downloader {
                 if let Some(ref c_file) = cookie_file_path {
                     let _ = tokio::fs::remove_file(c_file).await;
                 }
+                let _ = tokio::fs::remove_dir_all(&task_temp_dir).await;
                 return;
             };
 
@@ -1186,6 +1264,7 @@ impl Downloader {
             }
 
             if Self::is_cancelled(&task_state, &task_item_id).await {
+                let _ = tokio::fs::remove_dir_all(&task_temp_dir).await;
                 return;
             }
 
@@ -1219,24 +1298,35 @@ impl Downloader {
                         }
                     }
 
-                    {
+                    let was_cancelled = {
                         let mut items = task_state.items.lock().await;
                         if let Some(item) = items.get_mut(&task_item_id) {
-                            item.status = "completed".to_string();
-                            item.progress = 100.0;
-                            item.speed = "0B/s".to_string();
-                            item.eta = "Done".to_string();
-                            if let Some(ref p) = final_output_path {
-                                item.output_path = Some(p.clone());
-                            }
-                            if let Some(ref t) = detected_title {
-                                item.title = t.clone();
-                            } else if let Some(ref p) = final_output_path {
-                                if let Some(fname) = Path::new(p).file_stem().and_then(|n| n.to_str()) {
-                                    item.title = fname.to_string();
+                            if item.status == "cancelled" {
+                                true
+                            } else {
+                                item.status = "completed".to_string();
+                                item.progress = 100.0;
+                                item.speed = "0B/s".to_string();
+                                item.eta = "Done".to_string();
+                                if let Some(ref p) = final_output_path {
+                                    item.output_path = Some(p.clone());
                                 }
+                                if let Some(ref t) = detected_title {
+                                    item.title = t.clone();
+                                } else if let Some(ref p) = final_output_path {
+                                    if let Some(fname) = Path::new(p).file_stem().and_then(|n| n.to_str()) {
+                                        item.title = fname.to_string();
+                                    }
+                                }
+                                false
                             }
+                        } else {
+                            false
                         }
+                    };
+                    let _ = tokio::fs::remove_dir_all(&task_temp_dir).await;
+                    if was_cancelled || Self::is_cancelled(&task_state, &task_item_id).await {
+                        return;
                     }
                     task_state.persist_history().await;
 
@@ -1268,6 +1358,7 @@ impl Downloader {
                     let _ = task_app_handle.emit("download:progress", &payload);
                 }
                 Ok(s) => {
+                    let _ = tokio::fs::remove_dir_all(&task_temp_dir).await;
                     let err_msg = if !last_error_line.is_empty() {
                         last_error_line
                     } else {
@@ -1276,6 +1367,7 @@ impl Downloader {
                     Self::update_item_error(&task_state, &task_app_handle, &task_item_id, err_msg).await;
                 }
                 Err(e) => {
+                    let _ = tokio::fs::remove_dir_all(&task_temp_dir).await;
                     Self::update_item_error(&task_state, &task_app_handle, &task_item_id, format!("Process error: {}", e)).await;
                 }
             }
@@ -1331,6 +1423,7 @@ impl Downloader {
             })
             .await;
         }
+        let _ = tokio::fs::remove_dir_all(app_paths::cache_temp_dir().join(id)).await;
 
         let platform_opt = {
             let mut items = state.items.lock().await;

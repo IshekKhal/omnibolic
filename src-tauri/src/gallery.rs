@@ -621,7 +621,7 @@ impl GalleryEngine {
                 let completed_before = completed_files.len();
                 let item_thumb = item.thumbnail.clone();
 
-                let dl_res = Downloader::stream_download_to_file(&item.url, &temp_path, |bytes, total_opt, speed_bps| {
+                let dl_res = Downloader::stream_download_to_file_cancellable(&task_state, &task_item_id, &item.url, &temp_path, |bytes, total_opt, speed_bps| {
                     let item_frac = match total_opt {
                         Some(t) if t > 0 => (bytes as f32 / t as f32).clamp(0.0, 1.0),
                         _ => 0.5,
@@ -1289,6 +1289,26 @@ impl GalleryEngine {
             }
         }
 
+        // Fallback to cwebp for WebP when sips and ffmpeg lack WebP encoders
+        if target_fmt == "webp" {
+            if let Some(cwebp_bin) = crate::downloader::Downloader::resolve_binary("cwebp") {
+                let mut cmd = Command::new(cwebp_bin);
+                Downloader::apply_no_window(&mut cmd);
+                if let Ok(mut child) = cmd
+                    .args(["-quiet", &src.to_string_lossy(), "-o", &dest.to_string_lossy()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    if let Ok(status) = child.wait().await {
+                        if status.success() && dest.exists() {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
         false
     }
 
@@ -1471,6 +1491,13 @@ mod tests {
             let ok = GalleryEngine::convert_image_format(&src_png, &dest_jpg, "jpg").await;
             assert!(ok, "sips conversion to jpg should succeed");
             assert!(dest_jpg.exists(), "converted jpg file should exist");
+
+            if Downloader::resolve_binary("cwebp").is_some() {
+                let dest_webp = temp_dir.join("test_dest.webp");
+                let ok_webp = GalleryEngine::convert_image_format(&src_png, &dest_webp, "webp").await;
+                assert!(ok_webp, "webp conversion via cwebp fallback should succeed");
+                assert!(dest_webp.exists(), "converted webp file should exist");
+            }
         }
 
         let _ = tokio::fs::remove_dir_all(&temp_dir).await;
